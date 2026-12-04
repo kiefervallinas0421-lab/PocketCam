@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PocketCam</string>
+
+    <string name="hint_segment">Haba (min)</string>
+    <string name="hint_days">Araw</string>
+    <string name="hint_max_gb">Max (GB)</string>
+    <string name="cb_landscape">Landscape (nakahiga ang phone)</string>
+
+    <string name="btn_start">START</string>
+    <string name="btn_stop">STOP</string>
+    <string name="btn_refresh">REFRESH</string>
+    <string name="btn_mark">★ I-mark ang kasalukuyang recording bilang IMPORTANT</string>
+
+    <string name="status_idle">Hindi nagre-record</string>
+    <string name="status_recording">● NAGRE-RECORD: %1$s</string>
+
+    <string name="row_recording">Nagre-record…</string>
+    <string name="row_recording_marked">Nagre-record… ★ ililipat sa Important pag natapos</string>
+    <string name="row_important">★ Important – hindi made-delete</string>
+    <string name="row_deletes_in">Made-delete sa ~%1$d oras</string>
+    <string name="row_deletes_soon">Made-delete na sa susunod na cleanup</string>
+
+    <string name="cd_play">I-play</string>
+    <string name="cd_star">Important / hindi important</string>
+    <string name="cd_delete">I-delete</string>
+
+    <string name="delete_title">I-delete ang clip?</string>
+    <string name="delete_yes">Delete</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Isara</string>
+
+    <string name="perm_needed">Kailangan ng Camera at Mic permission para mag-record.</string>
+    <string name="notif_denied">Walang notification permission. Tuloy pa rin ang recording pero hindi makikita ang notification.</string>
+    <string name="mark_ok">Mamarkahan bilang important pagkatapos ng segment.</string>
+    <string name="mark_none">Walang kasalukuyang recording.</string>
+    <string name="play_error">Hindi ma-play ang clip.</string>
+
+    <string name="channel_name">Recording</string>
+    <string name="notif_title">PocketCam</string>
+    <string name="notif_starting">Sinisimulan ang recording…</string>
+    <string name="notif_text">Nagre-record: %1$s</string>
+    <string name="notif_text_important">★ Nagre-record (important): %1$s</string>
+    <string name="notif_stop">STOP</string>
+    <string name="notif_mark">★ IMPORTANT</string>
+</resources>
