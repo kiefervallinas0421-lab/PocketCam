@@ -21,8 +21,6 @@ object ClipStorage {
     private const val FRONT_SUFFIX = "_front.mp4"
 
     private const val GB = 1024L * 1024L * 1024L
-    private const val MIN_FREE_BYTES = 2L * GB
-    private const val RECENT_GUARD_MS = 30_000L // never touch files modified in the last 30s
 
     fun loopDir(ctx: Context): File = dir(ctx, "loop")
     fun importantDir(ctx: Context): File = dir(ctx, "important")
@@ -76,8 +74,7 @@ object ClipStorage {
         val currentFront = RecordingState.currentFrontFile?.absolutePath
         val now = System.currentTimeMillis()
         fun deletable(f: File) =
-            f.absolutePath != current && f.absolutePath != currentFront &&
-                    now - f.lastModified() > RECENT_GUARD_MS
+            f.absolutePath != current && f.absolutePath != currentFront
 
         fun deleteUnit(back: File) {
             frontOf(back).delete()
@@ -96,13 +93,13 @@ object ClipStorage {
             .filter { deletable(it) && now - it.lastModified() > maxAgeMs }
             .forEach { deleteUnit(it) }
 
-        // 2) Over the storage limit or low free space: delete oldest first
+        // 2) Over YOUR storage limit: delete oldest first (nothing else decides deletion)
         val maxBytes = Prefs.maxBytes(ctx)
         val backs = mp4s(loop).filter { !isFront(it) }
         fun unitSize(b: File) = b.length() + (existingFront(b)?.length() ?: 0L)
         var total = backs.sumOf { unitSize(it) }
         for (b in backs.filter { deletable(it) }.sortedBy { it.lastModified() }) {
-            if (total <= maxBytes && loop.usableSpace >= MIN_FREE_BYTES) break
+            if (total <= maxBytes) break
             val len = unitSize(b)
             deleteUnit(b)
             total -= len

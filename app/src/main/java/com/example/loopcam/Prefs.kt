@@ -26,7 +26,7 @@ object Prefs {
     fun setKeepUnit(ctx: Context, u: String) = sp(ctx).edit().putString("keep_unit", u).apply()
     fun keepMillis(ctx: Context): Long {
         val unitMs = if (keepUnit(ctx) == "hr") 3_600_000.0 else 86_400_000.0
-        return (keepValue(ctx) * unitMs).toLong().coerceAtLeast(60_000L)
+        return (keepValue(ctx) * unitMs).toLong().coerceAtLeast(1_000L)
     }
 
     // ---- Storage limit: value + unit ("mb" | "gb") ----
