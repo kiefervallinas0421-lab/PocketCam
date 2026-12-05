@@ -6,8 +6,10 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 
+/** A clip = the main (back camera) file plus an optional front camera file. */
 data class Clip(
     val file: File,
+    val front: File?,
     val important: Boolean,
     val recording: Boolean,
     val startTime: Long,
@@ -16,6 +18,7 @@ data class Clip(
 
 object ClipStorage {
     const val NAME_FORMAT = "yyyyMMdd_HHmmss"
+    private const val FRONT_SUFFIX = "_front.mp4"
 
     private const val GB = 1024L * 1024L * 1024L
     private const val MIN_FREE_BYTES = 2L * GB
@@ -34,15 +37,26 @@ object ClipStorage {
         d.listFiles { f -> f.isFile && f.extension.equals("mp4", ignoreCase = true) }?.toList()
             ?: emptyList()
 
+    fun isFront(f: File) = f.name.endsWith(FRONT_SUFFIX)
+
+    fun frontOf(back: File) = File(back.parentFile, back.nameWithoutExtension + FRONT_SUFFIX)
+
+    private fun existingFront(back: File): File? = frontOf(back).takeIf { it.exists() }
+
     fun listClips(ctx: Context): List<Clip> {
         val current = RecordingState.currentFile?.absolutePath
-        val all = mp4s(loopDir(ctx)).map { toClip(it, false, current) } +
-                mp4s(importantDir(ctx)).map { toClip(it, true, current) }
+        val all = mp4s(loopDir(ctx)).filter { !isFront(it) }.map { toClip(it, false, current) } +
+                mp4s(importantDir(ctx)).filter { !isFront(it) }.map { toClip(it, true, current) }
         return all.sortedByDescending { it.startTime }
     }
 
-    private fun toClip(f: File, important: Boolean, current: String?) =
-        Clip(f, important, f.absolutePath == current, parseStart(f), f.length())
+    private fun toClip(f: File, important: Boolean, current: String?): Clip {
+        val front = existingFront(f)
+        return Clip(
+            f, front, important, f.absolutePath == current,
+            parseStart(f), f.length() + (front?.length() ?: 0L)
+        )
+    }
 
     fun parseStart(f: File): Long = try {
         SimpleDateFormat(NAME_FORMAT, Locale.US)
@@ -59,41 +73,70 @@ object ClipStorage {
     fun cleanup(ctx: Context) {
         val loop = loopDir(ctx)
         val current = RecordingState.currentFile?.absolutePath
+        val currentFront = RecordingState.currentFrontFile?.absolutePath
         val now = System.currentTimeMillis()
         fun deletable(f: File) =
-            f.absolutePath != current && now - f.lastModified() > RECENT_GUARD_MS
+            f.absolutePath != current && f.absolutePath != currentFront &&
+                    now - f.lastModified() > RECENT_GUARD_MS
 
-        // 1) Older than N days
-        val maxAgeMs = Prefs.keepDays(ctx) * 24L * 3600L * 1000L
-        mp4s(loop).filter { deletable(it) && now - it.lastModified() > maxAgeMs }
-            .forEach { it.delete() }
+        fun deleteUnit(back: File) {
+            frontOf(back).delete()
+            back.delete()
+        }
 
-        // 2) Over max size or low free space: delete oldest first
-        val maxBytes = (Prefs.maxGb(ctx) * GB).toLong()
-        val files = mp4s(loop)
-        var total = files.sumOf { it.length() }
-        for (f in files.filter { deletable(it) }.sortedBy { it.lastModified() }) {
+        // Front files whose main file is gone
+        mp4s(loop).filter { isFront(it) }.forEach { fr ->
+            val back = File(loop, fr.name.removeSuffix(FRONT_SUFFIX) + ".mp4")
+            if (!back.exists() && deletable(fr)) fr.delete()
+        }
+
+        // 1) Older than the keep time
+        val maxAgeMs = Prefs.keepMillis(ctx)
+        mp4s(loop).filter { !isFront(it) }
+            .filter { deletable(it) && now - it.lastModified() > maxAgeMs }
+            .forEach { deleteUnit(it) }
+
+        // 2) Over the storage limit or low free space: delete oldest first
+        val maxBytes = Prefs.maxBytes(ctx)
+        val backs = mp4s(loop).filter { !isFront(it) }
+        fun unitSize(b: File) = b.length() + (existingFront(b)?.length() ?: 0L)
+        var total = backs.sumOf { unitSize(it) }
+        for (b in backs.filter { deletable(it) }.sortedBy { it.lastModified() }) {
             if (total <= maxBytes && loop.usableSpace >= MIN_FREE_BYTES) break
-            val len = f.length()
-            if (f.delete()) total -= len
+            val len = unitSize(b)
+            deleteUnit(b)
+            total -= len
         }
     }
 
-    fun markImportant(ctx: Context, f: File): File? = moveTo(f, importantDir(ctx))
+    fun deleteClip(c: Clip) {
+        c.front?.delete()
+        c.file.delete()
+    }
 
-    /** Moves back to /loop and restarts the N-day timer. */
-    fun unmarkImportant(ctx: Context, f: File): File? {
-        val dest = moveTo(f, loopDir(ctx))
-        dest?.setLastModified(System.currentTimeMillis())
+    fun markImportant(ctx: Context, f: File): File? = moveClip(f, importantDir(ctx), false)
+
+    /** Moves back to /loop and restarts the keep timer. */
+    fun unmarkImportant(ctx: Context, f: File): File? = moveClip(f, loopDir(ctx), true)
+
+    private fun moveClip(back: File, dir: File, resetTimer: Boolean): File? {
+        val front = existingFront(back)
+        val dest = moveTo(back, dir, null) ?: return null
+        if (front != null) {
+            moveTo(front, dir, dest.nameWithoutExtension + FRONT_SUFFIX)?.let {
+                if (resetTimer) it.setLastModified(System.currentTimeMillis())
+            }
+        }
+        if (resetTimer) dest.setLastModified(System.currentTimeMillis())
         return dest
     }
 
-    private fun moveTo(f: File, dir: File): File? {
+    private fun moveTo(f: File, dir: File, newName: String?): File? {
         dir.mkdirs()
-        var dest = File(dir, f.name)
+        var dest = File(dir, newName ?: f.name)
         var i = 1
         while (dest.exists()) {
-            dest = File(dir, "${f.nameWithoutExtension}_$i.${f.extension}")
+            dest = File(dir, "${dest.nameWithoutExtension}_$i.${dest.extension}")
             i++
         }
         if (f.renameTo(dest)) return dest

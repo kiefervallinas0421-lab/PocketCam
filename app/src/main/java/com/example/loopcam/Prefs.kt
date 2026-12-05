@@ -1,19 +1,44 @@
 package com.example.loopcam
 
 import android.content.Context
+import kotlin.math.roundToInt
 
 object Prefs {
     private fun sp(ctx: Context) =
         ctx.applicationContext.getSharedPreferences("pocketcam", Context.MODE_PRIVATE)
 
-    fun segmentMinutes(ctx: Context): Int = sp(ctx).getInt("segment_min", 60)
-    fun setSegmentMinutes(ctx: Context, v: Int) = sp(ctx).edit().putInt("segment_min", v).apply()
+    // ---- Clip length: value + unit ("min" | "hr") ----
+    fun segmentValue(ctx: Context): Float =
+        sp(ctx).getFloat("seg_val", sp(ctx).getInt("segment_min", 60).toFloat())
+    fun segmentUnit(ctx: Context): String = sp(ctx).getString("seg_unit", "min") ?: "min"
+    fun setSegmentValue(ctx: Context, v: Float) = sp(ctx).edit().putFloat("seg_val", v).apply()
+    fun setSegmentUnit(ctx: Context, u: String) = sp(ctx).edit().putString("seg_unit", u).apply()
+    fun segmentMinutes(ctx: Context): Int {
+        val mult = if (segmentUnit(ctx) == "hr") 60f else 1f
+        return (segmentValue(ctx) * mult).roundToInt().coerceAtLeast(1)
+    }
 
-    fun keepDays(ctx: Context): Int = sp(ctx).getInt("keep_days", 2)
-    fun setKeepDays(ctx: Context, v: Int) = sp(ctx).edit().putInt("keep_days", v).apply()
+    // ---- Auto-delete after: value + unit ("hr" | "day") ----
+    fun keepValue(ctx: Context): Float =
+        sp(ctx).getFloat("keep_val", sp(ctx).getInt("keep_days", 2).toFloat())
+    fun keepUnit(ctx: Context): String = sp(ctx).getString("keep_unit", "day") ?: "day"
+    fun setKeepValue(ctx: Context, v: Float) = sp(ctx).edit().putFloat("keep_val", v).apply()
+    fun setKeepUnit(ctx: Context, u: String) = sp(ctx).edit().putString("keep_unit", u).apply()
+    fun keepMillis(ctx: Context): Long {
+        val unitMs = if (keepUnit(ctx) == "hr") 3_600_000.0 else 86_400_000.0
+        return (keepValue(ctx) * unitMs).toLong().coerceAtLeast(60_000L)
+    }
 
-    fun maxGb(ctx: Context): Float = sp(ctx).getFloat("max_gb", 30f)
-    fun setMaxGb(ctx: Context, v: Float) = sp(ctx).edit().putFloat("max_gb", v).apply()
+    // ---- Storage limit: value + unit ("mb" | "gb") ----
+    fun maxValue(ctx: Context): Float =
+        sp(ctx).getFloat("max_val", sp(ctx).getFloat("max_gb", 30f))
+    fun maxUnit(ctx: Context): String = sp(ctx).getString("max_unit", "gb") ?: "gb"
+    fun setMaxValue(ctx: Context, v: Float) = sp(ctx).edit().putFloat("max_val", v).apply()
+    fun setMaxUnit(ctx: Context, u: String) = sp(ctx).edit().putString("max_unit", u).apply()
+    fun maxBytes(ctx: Context): Long {
+        val unit = if (maxUnit(ctx) == "mb") 1024.0 * 1024.0 else 1024.0 * 1024.0 * 1024.0
+        return (maxValue(ctx) * unit).toLong()
+    }
 
     fun landscape(ctx: Context): Boolean = sp(ctx).getBoolean("landscape", true)
     fun setLandscape(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("landscape", v).apply()
@@ -27,6 +52,9 @@ object Prefs {
 
     fun bitrateMbps(ctx: Context): Float = sp(ctx).getFloat("bitrate_mbps", 3f)
     fun setBitrateMbps(ctx: Context, v: Float) = sp(ctx).edit().putFloat("bitrate_mbps", v).apply()
+
+    fun dualCam(ctx: Context): Boolean = sp(ctx).getBoolean("dual_cam", false)
+    fun setDualCam(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("dual_cam", v).apply()
 
     /** One of: auto, light, dark */
     fun theme(ctx: Context): String = sp(ctx).getString("theme", "auto") ?: "auto"

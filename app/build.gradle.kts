@@ -11,8 +11,20 @@ android {
         applicationId = "com.example.loopcam"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.3"
+    }
+
+    signingConfigs {
+        // Fixed debug key (committed to the repo) so every build has the same signature
+        // and new APKs can be installed over old ones without uninstalling.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+            storeType = "pkcs12"
+        }
     }
 
     buildTypes {

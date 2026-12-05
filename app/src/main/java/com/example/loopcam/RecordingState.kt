@@ -9,6 +9,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 object RecordingState {
     @Volatile var isRunning: Boolean = false
     @Volatile var currentFile: File? = null
+    @Volatile var currentFrontFile: File? = null
     @Volatile var markImportant: Boolean = false
 
     private val listeners = CopyOnWriteArrayList<() -> Unit>()

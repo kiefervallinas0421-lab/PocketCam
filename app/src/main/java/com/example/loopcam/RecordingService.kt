@@ -10,13 +10,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import android.util.Range
 import android.view.Surface
+import android.widget.Toast
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ConcurrentCamera
+import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.FileOutputOptions
@@ -46,11 +50,19 @@ class RecordingService : LifecycleService() {
         private const val TAG = "RecordingService"
     }
 
+    /** One recorded segment: main (back) file and an optional front camera file. */
+    private class Segment(val back: File, val front: File?) {
+        var backRec: Recording? = null
+        var frontRec: Recording? = null
+        var backDone = false
+        var frontDone = front == null
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private var cameraProvider: ProcessCameraProvider? = null
-    private var videoCapture: VideoCapture<Recorder>? = null
-    private var recording: Recording? = null
-    private var currentFile: File? = null
+    private var backCapture: VideoCapture<Recorder>? = null
+    private var frontCapture: VideoCapture<Recorder>? = null
+    private var segment: Segment? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
     private var started = false
@@ -58,7 +70,7 @@ class RecordingService : LifecycleService() {
     private var destroyed = false
     private var failures = 0
 
-    private val segmentEnd = Runnable { recording?.stop() }
+    private val segmentEnd = Runnable { stopRecordings() }
 
     override fun onCreate() {
         super.onCreate()
@@ -79,14 +91,13 @@ class RecordingService : LifecycleService() {
                 } else {
                     stopRequested = true
                     handler.removeCallbacks(segmentEnd)
-                    val r = recording
-                    if (r != null) r.stop() else shutdown()
+                    if (segment?.backRec != null) stopRecordings() else shutdown()
                 }
             }
             ACTION_MARK -> {
                 if (!started) {
                     stopSelf()
-                } else if (recording != null) {
+                } else if (segment?.backRec != null) {
                     RecordingState.markImportant = true
                     updateNotification()
                     RecordingState.notifyChanged()
@@ -95,6 +106,15 @@ class RecordingService : LifecycleService() {
             else -> stopSelf()
         }
         return START_NOT_STICKY
+    }
+
+    private fun stopRecordings() {
+        try {
+            segment?.backRec?.stop()
+            segment?.frontRec?.stop()
+        } catch (e: Exception) {
+            Log.w(TAG, "stopRecordings", e)
+        }
     }
 
     private fun beginRecordingSession() {
@@ -121,39 +141,88 @@ class RecordingService : LifecycleService() {
         bindCameraAndRecord()
     }
 
+    private fun qualitySelector(q: Quality): QualitySelector =
+        if (q == Quality.LOWEST) QualitySelector.from(Quality.LOWEST)
+        else QualitySelector.from(q, FallbackStrategy.lowerQualityOrHigherThan(q))
+
     private fun bindCameraAndRecord() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             try {
                 val provider = future.get()
-                val quality = when (Prefs.quality(this)) {
+                cameraProvider = provider
+
+                val wantDual = Prefs.dualCam(this) && DualCam.isSupported(this)
+                var quality = when (Prefs.quality(this)) {
                     "lowest" -> Quality.LOWEST
                     "sd" -> Quality.SD
                     "fhd" -> Quality.FHD
                     "uhd" -> Quality.UHD
                     else -> Quality.HD
                 }
-                val selector = if (quality == Quality.LOWEST) {
-                    QualitySelector.from(Quality.LOWEST)
-                } else {
-                    QualitySelector.from(quality, FallbackStrategy.lowerQualityOrHigherThan(quality))
+                // Two cameras at once is limited to 720p by most phones.
+                if (wantDual && (quality == Quality.FHD || quality == Quality.UHD)) {
+                    quality = Quality.HD
                 }
                 val bitrate = (Prefs.bitrateMbps(this) * 1_000_000f).toInt()
-                val recorder = Recorder.Builder()
-                    .setQualitySelector(selector)
-                    .setTargetVideoEncodingBitRate(bitrate)
-                    .build()
                 val rotation =
                     if (Prefs.landscape(this)) Surface.ROTATION_90 else Surface.ROTATION_0
                 val fps = Prefs.fps(this)
-                val vc = VideoCapture.Builder(recorder)
-                    .setTargetRotation(rotation)
-                    .setTargetFrameRate(Range(fps, fps))
-                    .build()
+
+                fun newBack(): VideoCapture<Recorder> {
+                    val recorder = Recorder.Builder()
+                        .setQualitySelector(qualitySelector(quality))
+                        .setTargetVideoEncodingBitRate(bitrate)
+                        .build()
+                    return VideoCapture.Builder(recorder)
+                        .setTargetRotation(rotation)
+                        .setTargetFrameRate(Range(fps, fps))
+                        .build()
+                }
+
+                fun newFront(): VideoCapture<Recorder> {
+                    val recorder = Recorder.Builder()
+                        .setQualitySelector(qualitySelector(quality))
+                        .setTargetVideoEncodingBitRate((bitrate / 2).coerceAtLeast(500_000))
+                        .build()
+                    return VideoCapture.Builder(recorder)
+                        .setTargetRotation(rotation)
+                        .build()
+                }
+
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, vc)
-                cameraProvider = provider
-                videoCapture = vc
+                var dualOk = false
+                if (wantDual && Build.VERSION.SDK_INT >= 30) {
+                    try {
+                        val bc = newBack()
+                        val fc = newFront()
+                        provider.bindToLifecycle(
+                            listOf(
+                                ConcurrentCamera.SingleCameraConfig(
+                                    CameraSelector.DEFAULT_BACK_CAMERA,
+                                    UseCaseGroup.Builder().addUseCase(bc).build(), this
+                                ),
+                                ConcurrentCamera.SingleCameraConfig(
+                                    CameraSelector.DEFAULT_FRONT_CAMERA,
+                                    UseCaseGroup.Builder().addUseCase(fc).build(), this
+                                )
+                            )
+                        )
+                        backCapture = bc
+                        frontCapture = fc
+                        dualOk = true
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Dual camera failed, using back camera only", e)
+                        provider.unbindAll()
+                        Toast.makeText(this, R.string.dual_failed, Toast.LENGTH_LONG).show()
+                    }
+                }
+                if (!dualOk) {
+                    val bc = newBack()
+                    provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, bc)
+                    backCapture = bc
+                    frontCapture = null
+                }
                 startSegment()
             } catch (e: Exception) {
                 Log.e(TAG, "Camera bind failed", e)
@@ -168,8 +237,8 @@ class RecordingService : LifecycleService() {
             shutdown()
             return
         }
-        val vc = videoCapture
-        if (vc == null) {
+        val bc = backCapture
+        if (bc == null) {
             shutdown()
             return
         }
@@ -177,29 +246,55 @@ class RecordingService : LifecycleService() {
         // Cleanup at the start of every segment (nothing is being recorded right now).
         ClipStorage.cleanup(this)
 
-        val name = "clip_" +
-                SimpleDateFormat(ClipStorage.NAME_FORMAT, Locale.US).format(Date()) + ".mp4"
-        val file = File(ClipStorage.loopDir(this), name)
-        currentFile = file
-        RecordingState.currentFile = file
+        val base = "clip_" + SimpleDateFormat(ClipStorage.NAME_FORMAT, Locale.US).format(Date())
+        val backFile = File(ClipStorage.loopDir(this), "$base.mp4")
+        val fc = frontCapture
+        val frontFile = if (fc != null) ClipStorage.frontOf(backFile) else null
+        val seg = Segment(backFile, frontFile)
+        segment = seg
+        RecordingState.currentFile = backFile
+        RecordingState.currentFrontFile = frontFile
+        val exec = ContextCompat.getMainExecutor(this)
 
         try {
-            var pending = vc.output.prepareRecording(this, FileOutputOptions.Builder(file).build())
+            var pb = bc.output.prepareRecording(this, FileOutputOptions.Builder(backFile).build())
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED
             ) {
-                pending = pending.withAudioEnabled()
+                pb = pb.withAudioEnabled() // only the main recording has audio
             }
-            recording = pending.start(ContextCompat.getMainExecutor(this)) { event ->
-                if (event is VideoRecordEvent.Finalize) onFinalize(event)
+            seg.backRec = pb.start(exec) { event ->
+                if (event is VideoRecordEvent.Finalize) {
+                    if (event.hasError()) Log.w(TAG, "Back finalize error ${event.error}", event.cause)
+                    seg.backDone = true
+                    finishSegment(seg)
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Start recording failed", e)
-            currentFile = null
+            segment = null
             RecordingState.currentFile = null
+            RecordingState.currentFrontFile = null
             failures++
             if (failures >= 3) shutdown() else handler.postDelayed({ startSegment() }, 2000)
             return
+        }
+
+        if (fc != null && frontFile != null) {
+            try {
+                seg.frontRec = fc.output
+                    .prepareRecording(this, FileOutputOptions.Builder(frontFile).build())
+                    .start(exec) { event ->
+                        if (event is VideoRecordEvent.Finalize) {
+                            if (event.hasError()) Log.w(TAG, "Front finalize error ${event.error}", event.cause)
+                            seg.frontDone = true
+                            finishSegment(seg)
+                        }
+                    }
+            } catch (e: Exception) {
+                Log.w(TAG, "Front recording failed to start", e)
+                seg.frontDone = true
+            }
         }
 
         handler.postDelayed(segmentEnd, Prefs.segmentMinutes(this) * 60_000L)
@@ -207,24 +302,23 @@ class RecordingService : LifecycleService() {
         RecordingState.notifyChanged()
     }
 
-    private fun onFinalize(event: VideoRecordEvent.Finalize) {
+    private fun finishSegment(seg: Segment) {
+        if (!(seg.backDone && seg.frontDone)) return
         handler.removeCallbacks(segmentEnd)
-        recording = null
-        if (event.hasError()) Log.w(TAG, "Finalize error code=${event.error}", event.cause)
 
-        val f = currentFile
         var ok = true
-        if (f != null) {
-            if (!f.exists() || f.length() < 1024) {
-                f.delete()
-                ok = false
-            } else if (RecordingState.markImportant) {
-                ClipStorage.markImportant(this, f)
-            }
+        if (!seg.back.exists() || seg.back.length() < 1024) {
+            seg.back.delete()
+            ok = false
+        }
+        seg.front?.let { if (it.exists() && (it.length() < 1024 || !ok)) it.delete() }
+        if (ok && RecordingState.markImportant) {
+            ClipStorage.markImportant(this, seg.back)
         }
         RecordingState.markImportant = false
-        currentFile = null
+        segment = null
         RecordingState.currentFile = null
+        RecordingState.currentFrontFile = null
         RecordingState.notifyChanged()
 
         failures = if (ok) 0 else failures + 1
@@ -247,7 +341,7 @@ class RecordingService : LifecycleService() {
     }
 
     private fun buildNotification(): Notification {
-        val file = currentFile?.name
+        val file = segment?.back?.name
         val text = when {
             file == null -> getString(R.string.notif_starting)
             RecordingState.markImportant -> getString(R.string.notif_text_important, file)
@@ -285,16 +379,13 @@ class RecordingService : LifecycleService() {
         destroyed = true
         stopRequested = true
         handler.removeCallbacksAndMessages(null)
-        try {
-            recording?.stop()
-        } catch (e: Exception) {
-            Log.w(TAG, "stop in onDestroy", e)
-        }
-        recording = null
+        stopRecordings()
+        segment = null
         cameraProvider?.unbindAll()
         wakeLock?.let { if (it.isHeld) it.release() }
         RecordingState.isRunning = false
         RecordingState.currentFile = null
+        RecordingState.currentFrontFile = null
         RecordingState.notifyChanged()
         super.onDestroy()
     }

@@ -13,15 +13,10 @@
     <string name="btn_mark">★  Mark current recording as important</string>
 
     <string name="settings_title">Settings</string>
-    <string name="hint_segment">Clip (min)</string>
-    <string name="hint_days">Keep (days)</string>
-    <string name="hint_max_gb">Max (GB)</string>
     <string name="hint_resolution">Resolution</string>
     <string name="hint_fps">Frame rate</string>
     <string name="hint_bitrate">Bitrate (Mbps) – lower = smaller files</string>
     <string name="estimate">≈ %1$.1f GB per hour  ·  ≈ %2$.1f GB per clip</string>
-    <string name="cb_landscape">Landscape (phone mounted sideways)</string>
-    <string name="apply_note">Resolution, frame rate, bitrate and orientation apply the next time you press START. Clip length applies from the next clip.</string>
 
     <string-array name="resolution_keys">
         <item>lowest</item>
@@ -44,7 +39,6 @@
     <string name="row_recording">Recording…</string>
     <string name="row_recording_marked">Recording… ★ will move to Important when finished</string>
     <string name="row_important">★ Important – never auto-deleted</string>
-    <string name="row_deletes_in">Auto-deletes in ~%1$d hours</string>
     <string name="row_deletes_soon">Will be deleted on the next cleanup</string>
 
     <string name="cd_play">Play</string>
@@ -75,4 +69,42 @@
     <string name="notif_text_important">★ Recording (important): %1$s</string>
     <string name="notif_stop">STOP</string>
     <string name="notif_mark">★ IMPORTANT</string>
+
+    <string name="cb_landscape">Landscape (phone mounted sideways)</string>
+    <string name="apply_note">Resolution, frame rate, bitrate, front camera and orientation apply the next time you press START. Record length applies from the next clip.</string>
+
+    <string name="set_record_length">Record length per clip</string>
+    <string name="set_auto_delete">Auto-delete clips after</string>
+    <string name="set_storage_limit">Storage limit for clips</string>
+    <string name="set_video_quality">Video quality</string>
+    <string name="hint_amount">Amount</string>
+    <string name="hint_unit">Unit</string>
+    <string-array name="unit_seg_labels">
+        <item>Minutes</item>
+        <item>Hours</item>
+    </string-array>
+    <string-array name="unit_keep_labels">
+        <item>Hours</item>
+        <item>Days</item>
+    </string-array>
+    <string-array name="unit_max_labels">
+        <item>MB</item>
+        <item>GB</item>
+    </string-array>
+
+    <string name="dual_title">Also record front camera</string>
+    <string name="dual_note">Records the front camera as a small picture-in-picture next to the main video (no audio, 720p max). It is saved as a second file and shown in the corner when you play the clip.</string>
+    <string name="dual_unsupported">This phone can\'t use the front and back cameras at the same time.</string>
+    <string name="dual_failed">Front + back recording isn\'t available right now. Recording with the back camera only.</string>
+
+    <string name="row_front">+ front cam</string>
+    <string name="row_deletes_in_min">Auto-deletes in ~%1$d min</string>
+    <string name="row_deletes_in_hours">Auto-deletes in ~%1$d hours</string>
+    <string name="row_deletes_in_days">Auto-deletes in ~%1$d days</string>
+
+    <string name="cd_save">Save to phone</string>
+    <string name="saving">Saving to your phone…</string>
+    <string name="saved_ok">Saved to Movies/PocketCam. You can find it in your Gallery.</string>
+    <string name="saved_fail">Couldn\'t save the clip.</string>
+    <string name="save_perm_needed">Storage permission is needed to save clips to your phone.</string>
 </resources>

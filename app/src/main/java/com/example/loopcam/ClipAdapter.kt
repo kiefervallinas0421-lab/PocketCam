@@ -15,6 +15,7 @@ import kotlin.math.ceil
 
 class ClipAdapter(
     private val onPlay: (Clip) -> Unit,
+    private val onSave: (Clip) -> Unit,
     private val onStar: (Clip) -> Unit,
     private val onDelete: (Clip) -> Unit
 ) : RecyclerView.Adapter<ClipAdapter.VH>() {
@@ -36,11 +37,24 @@ class ClipAdapter(
 
     override fun getItemCount() = items.size
 
+    private fun timeLeft(c: Clip, b: ItemClipBinding): String {
+        val ctx = b.root.context
+        val leftMs = c.file.lastModified() + Prefs.keepMillis(ctx) - System.currentTimeMillis()
+        val mins = ceil(leftMs / 60_000.0).toLong()
+        return when {
+            mins <= 0 -> ctx.getString(R.string.row_deletes_soon)
+            mins < 60 -> ctx.getString(R.string.row_deletes_in_min, mins.toInt())
+            mins < 48 * 60 -> ctx.getString(R.string.row_deletes_in_hours, ceil(mins / 60.0).toInt())
+            else -> ctx.getString(R.string.row_deletes_in_days, ceil(mins / 1440.0).toInt())
+        }
+    }
+
     override fun onBindViewHolder(holder: VH, position: Int) {
         val c = items[position]
         val b = holder.b
         val ctx = b.root.context
         val size = Formatter.formatShortFileSize(ctx, c.size)
+        val frontTag = if (c.front != null) "  •  " + ctx.getString(R.string.row_front) else ""
         b.tvTitle.text = fmt.format(Date(c.startTime))
 
         if (c.recording) {
@@ -51,34 +65,32 @@ class ClipAdapter(
                 else R.string.row_recording
             )
             b.btnPlay.visibility = View.GONE
+            b.btnSave.visibility = View.GONE
             b.btnStar.visibility = View.GONE
             b.btnDelete.visibility = View.GONE
             return
         }
 
         b.btnPlay.visibility = View.VISIBLE
+        b.btnSave.visibility = View.VISIBLE
         b.btnStar.visibility = View.VISIBLE
         b.btnDelete.visibility = View.VISIBLE
 
         if (c.important) {
             b.ivIcon.setImageResource(R.drawable.ic_star)
             b.ivIcon.imageTintList = null
-            b.tvSub.text = "$size  •  " + ctx.getString(R.string.row_important)
+            b.tvSub.text = "$size$frontTag  •  " + ctx.getString(R.string.row_important)
             b.btnStar.setImageResource(R.drawable.ic_star)
         } else {
             b.ivIcon.setImageResource(R.drawable.ic_videocam)
             b.ivIcon.imageTintList = ColorStateList.valueOf(
                 MaterialColors.getColor(b.root, androidx.appcompat.R.attr.colorPrimary)
             )
-            val keepMs = Prefs.keepDays(ctx) * 24L * 3_600_000L
-            val leftMs = c.file.lastModified() + keepMs - System.currentTimeMillis()
-            val hours = ceil(leftMs / 3_600_000.0).toInt()
-            val left = if (hours <= 0) ctx.getString(R.string.row_deletes_soon)
-            else ctx.getString(R.string.row_deletes_in, hours)
-            b.tvSub.text = "$size  •  $left"
+            b.tvSub.text = "$size$frontTag  •  " + timeLeft(c, b)
             b.btnStar.setImageResource(R.drawable.ic_star_border)
         }
         b.btnPlay.setOnClickListener { onPlay(c) }
+        b.btnSave.setOnClickListener { onSave(c) }
         b.btnStar.setOnClickListener { onStar(c) }
         b.btnDelete.setOnClickListener { onDelete(c) }
     }
