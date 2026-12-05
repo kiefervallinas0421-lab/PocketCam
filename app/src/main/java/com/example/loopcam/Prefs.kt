@@ -56,6 +56,12 @@ object Prefs {
     fun dualCam(ctx: Context): Boolean = sp(ctx).getBoolean("dual_cam", false)
     fun setDualCam(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("dual_cam", v).apply()
 
+    fun timestamp(ctx: Context): Boolean = sp(ctx).getBoolean("timestamp", true)
+    fun setTimestamp(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("timestamp", v).apply()
+
+    fun stabilize(ctx: Context): Boolean = sp(ctx).getBoolean("stabilize", true)
+    fun setStabilize(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("stabilize", v).apply()
+
     /** One of: auto, light, dark */
     fun theme(ctx: Context): String = sp(ctx).getString("theme", "auto") ?: "auto"
     fun setTheme(ctx: Context, v: String) = sp(ctx).edit().putString("theme", v).apply()

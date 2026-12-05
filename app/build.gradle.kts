@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.loopcam"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.3"
+        versionCode = 4
+        versionName = "1.4"
     }
 
     signingConfigs {
@@ -51,11 +51,13 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
 
-    val camerax = "1.3.4"
+    val camerax = "1.4.0"
     implementation("androidx.camera:camera-core:$camerax")
     implementation("androidx.camera:camera-camera2:$camerax")
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-video:$camerax")
+    implementation("androidx.camera:camera-view:$camerax")
+    implementation("androidx.camera:camera-effects:$camerax")
 
     implementation("androidx.lifecycle:lifecycle-service:2.8.4")
 }

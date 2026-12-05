@@ -11,16 +11,24 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.Typeface
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import android.util.Range
 import android.view.Surface
 import android.widget.Toast
+import androidx.camera.core.CameraEffect
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ConcurrentCamera
 import androidx.camera.core.UseCaseGroup
+import androidx.camera.effects.OverlayEffect
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.FileOutputOptions
@@ -69,6 +77,10 @@ class RecordingService : LifecycleService() {
     private var stopRequested = false
     private var destroyed = false
     private var failures = 0
+
+    @Volatile private var sensorRotation = 0
+    private var overlay: OverlayEffect? = null
+    private var overlayThread: HandlerThread? = null
 
     private val segmentEnd = Runnable { stopRecordings() }
 
@@ -132,6 +144,7 @@ class RecordingService : LifecycleService() {
         started = true
         RecordingState.isRunning = true
         RecordingState.notifyChanged()
+        RecordWidget.refresh(applicationContext)
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PocketCam:recording").apply {
@@ -169,7 +182,7 @@ class RecordingService : LifecycleService() {
                     if (Prefs.landscape(this)) Surface.ROTATION_90 else Surface.ROTATION_0
                 val fps = Prefs.fps(this)
 
-                fun newBack(): VideoCapture<Recorder> {
+                fun newBack(stabilize: Boolean = false): VideoCapture<Recorder> {
                     val recorder = Recorder.Builder()
                         .setQualitySelector(qualitySelector(quality))
                         .setTargetVideoEncodingBitRate(bitrate)
@@ -177,6 +190,7 @@ class RecordingService : LifecycleService() {
                     return VideoCapture.Builder(recorder)
                         .setTargetRotation(rotation)
                         .setTargetFrameRate(Range(fps, fps))
+                        .setVideoStabilizationEnabled(stabilize)
                         .build()
                 }
 
@@ -218,10 +232,38 @@ class RecordingService : LifecycleService() {
                     }
                 }
                 if (!dualOk) {
-                    val bc = newBack()
-                    provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, bc)
-                    backCapture = bc
-                    frontCapture = null
+                    // Try stabilization + timestamp first, then fall back step by step
+                    // so recording always starts even if the phone can't do these.
+                    val attempts = listOf(
+                        Pair(Prefs.stabilize(this), Prefs.timestamp(this)),
+                        Pair(false, Prefs.timestamp(this)),
+                        Pair(false, false)
+                    ).distinct()
+                    var bound = false
+                    for ((stab, stamp) in attempts) {
+                        try {
+                            provider.unbindAll()
+                            closeOverlay()
+                            val bc = newBack(stab)
+                            val group = UseCaseGroup.Builder().addUseCase(bc)
+                            if (stamp) group.addEffect(createStampEffect())
+                            val camera = provider.bindToLifecycle(
+                                this, CameraSelector.DEFAULT_BACK_CAMERA, group.build()
+                            )
+                            sensorRotation = try {
+                                camera.cameraInfo.getSensorRotationDegrees(rotation)
+                            } catch (e: Exception) {
+                                0
+                            }
+                            backCapture = bc
+                            frontCapture = null
+                            bound = true
+                            break
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Bind failed (stabilize=$stab, stamp=$stamp)", e)
+                        }
+                    }
+                    if (!bound) throw IllegalStateException("Camera bind failed")
                 }
                 startSegment()
             } catch (e: Exception) {
@@ -229,6 +271,58 @@ class RecordingService : LifecycleService() {
                 shutdown()
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun closeOverlay() {
+        try {
+            overlay?.close()
+        } catch (_: Exception) {
+        }
+        overlay = null
+    }
+
+    /** Draws the current date and time into the video (bottom-left), upright. */
+    private fun createStampEffect(): OverlayEffect {
+        val thread = overlayThread ?: HandlerThread("stamp").also {
+            it.start()
+            overlayThread = it
+        }
+        val effect = OverlayEffect(CameraEffect.VIDEO_CAPTURE, 0, Handler(thread.looper)) {
+            Log.w(TAG, "Overlay error", it)
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            typeface = Typeface.DEFAULT_BOLD
+            setShadowLayer(5f, 0f, 0f, Color.BLACK)
+        }
+        val fmt = SimpleDateFormat("yyyy-MM-dd  HH:mm:ss", Locale.US)
+        val m = Matrix()
+        effect.setOnDrawListener { frame ->
+            val canvas = frame.overlayCanvas
+            canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+            val bw = canvas.width.toFloat()
+            val bh = canvas.height.toFloat()
+            val rot = sensorRotation
+            // The camera buffer is in sensor orientation; draw in "upright" space and
+            // map it into the buffer so the text reads correctly in the final video.
+            val values = when (rot) {
+                90 -> floatArrayOf(0f, 1f, 0f, -1f, 0f, bh, 0f, 0f, 1f)
+                180 -> floatArrayOf(-1f, 0f, bw, 0f, -1f, bh, 0f, 0f, 1f)
+                270 -> floatArrayOf(0f, -1f, bw, 1f, 0f, 0f, 0f, 0f, 1f)
+                else -> floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+            }
+            m.setValues(values)
+            val uw = if (rot == 90 || rot == 270) bh else bw
+            val uh = if (rot == 90 || rot == 270) bw else bh
+            canvas.save()
+            canvas.concat(m)
+            paint.textSize = (uh / 24f).coerceAtLeast(14f)
+            canvas.drawText(fmt.format(Date()), uw * 0.02f, uh - uh * 0.035f, paint)
+            canvas.restore()
+            true
+        }
+        overlay = effect
+        return effect
     }
 
     @SuppressLint("MissingPermission")
@@ -382,11 +476,15 @@ class RecordingService : LifecycleService() {
         stopRecordings()
         segment = null
         cameraProvider?.unbindAll()
+        closeOverlay()
+        overlayThread?.quitSafely()
+        overlayThread = null
         wakeLock?.let { if (it.isHeld) it.release() }
         RecordingState.isRunning = false
         RecordingState.currentFile = null
         RecordingState.currentFrontFile = null
         RecordingState.notifyChanged()
+        RecordWidget.refresh(applicationContext)
         super.onDestroy()
     }
 }

@@ -16,6 +16,9 @@ import android.widget.AutoCompleteTextView
 import android.widget.MediaController
 import android.widget.Toast
 import android.widget.VideoView
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -34,7 +37,13 @@ class MainActivity : AppCompatActivity() {
     private val io = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
 
+    companion object {
+        const val EXTRA_AUTOSTART = "autostart"
+    }
+
     private val fpsOptions = listOf(15, 24, 30, 60)
+    private var autoStartPending = false
+    private val preview = Preview.Builder().build()
 
     private val tick = object : Runnable {
         override fun run() {
@@ -43,7 +52,13 @@ class MainActivity : AppCompatActivity() {
             ui.postDelayed(this, 15_000)
         }
     }
-    private val stateListener: () -> Unit = { refresh(cleanup = false) }
+    private val stateListener: () -> Unit = {
+        refresh(cleanup = false)
+        bindPreview()
+    }
+
+    private val previewPermLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { bindPreview() }
 
     private val permLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -76,6 +91,7 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.getInsetsController(window, b.root).isAppearanceLightStatusBars = !night
 
         setupSettings()
+        handleIntent(intent)
 
         adapter = ClipAdapter(::playClip, ::saveClip, ::toggleImportant, ::confirmDelete)
         b.rvClips.layoutManager = LinearLayoutManager(this)
@@ -118,6 +134,45 @@ class MainActivity : AppCompatActivity() {
             )
             ThemeHelper.apply(this)
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(i: Intent?) {
+        if (i?.getBooleanExtra(EXTRA_AUTOSTART, false) == true) {
+            i.removeExtra(EXTRA_AUTOSTART)
+            autoStartPending = true
+            ui.post { onStartClicked() } // from the tile or widget
+        }
+    }
+
+    // ---------- camera preview (only while not recording) ----------
+
+    private fun bindPreview() {
+        if (isDestroyed) return
+        val running = RecordingState.isRunning
+        b.tvPreviewMsg.visibility = if (running) View.VISIBLE else View.GONE
+        b.tvPreviewMsg.setText(R.string.preview_off)
+        if (running) return
+        if (!has(Manifest.permission.CAMERA)) {
+            b.tvPreviewMsg.visibility = View.VISIBLE
+            b.tvPreviewMsg.setText(R.string.preview_perm)
+            return
+        }
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            try {
+                if (isDestroyed || RecordingState.isRunning) return@addListener
+                val provider = future.get()
+                preview.setSurfaceProvider(b.previewView.surfaceProvider)
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+            } catch (_: Exception) {
+            }
+        }, ContextCompat.getMainExecutor(this))
     }
 
     private fun setupSettings() {
@@ -180,6 +235,10 @@ class MainActivity : AppCompatActivity() {
             b.swDual.isEnabled = false
             b.tvDualNote.setText(R.string.dual_unsupported)
         }
+        b.swStamp.isChecked = Prefs.timestamp(this)
+        b.swStamp.setOnCheckedChangeListener { _, checked -> Prefs.setTimestamp(this, checked) }
+        b.swStab.isChecked = Prefs.stabilize(this)
+        b.swStab.setOnCheckedChangeListener { _, checked -> Prefs.setStabilize(this, checked) }
         b.swDual.setOnCheckedChangeListener { _, checked -> Prefs.setDualCam(this, checked) }
 
         b.settingsHeader.setOnClickListener {
@@ -215,6 +274,11 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         RecordingState.addListener(stateListener)
         refresh(cleanup = true) // cleanup whenever the app opens
+        if (!has(Manifest.permission.CAMERA) && !autoStartPending) {
+            previewPermLauncher.launch(Manifest.permission.CAMERA)
+        } else {
+            bindPreview()
+        }
         ui.postDelayed(tick, 15_000)
     }
 
@@ -246,6 +310,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchService() {
+        if (autoStartPending) {
+            // Started from the tile or widget: go back to what you were doing.
+            autoStartPending = false
+            ui.postDelayed({ moveTaskToBack(true) }, 900)
+        }
         ContextCompat.startForegroundService(
             this,
             Intent(this, RecordingService::class.java).setAction(RecordingService.ACTION_START)

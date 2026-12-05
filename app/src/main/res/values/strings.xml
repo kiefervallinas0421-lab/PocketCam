@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">PocketCam</string>
+    <string name="app_name">DashLoop</string>
     <string name="app_tagline">Loop recording · 100% offline</string>
 
     <string name="status_idle">Not recording</string>
@@ -63,7 +63,7 @@
     <string name="theme_dark">Theme: Dark</string>
 
     <string name="channel_name">Recording</string>
-    <string name="notif_title">PocketCam</string>
+    <string name="notif_title">DashLoop</string>
     <string name="notif_starting">Starting recording…</string>
     <string name="notif_text">Recording: %1$s</string>
     <string name="notif_text_important">★ Recording (important): %1$s</string>
@@ -107,4 +107,19 @@
     <string name="saved_ok">Saved to Movies/PocketCam. You can find it in your Gallery.</string>
     <string name="saved_fail">Couldn\'t save the clip.</string>
     <string name="save_perm_needed">Storage permission is needed to save clips to your phone.</string>
+
+    <string name="preview_title">Camera preview</string>
+    <string name="preview_note">Check your framing before you start. The preview turns off while recording.</string>
+    <string name="preview_off">Preview is off while recording</string>
+    <string name="preview_perm">Allow camera access to see the preview</string>
+    <string name="stamp_title">Show date and time on video</string>
+    <string name="stamp_note">Burns the date and time into the recording (back camera only; not used in front + back mode).</string>
+    <string name="stab_title">Video stabilization</string>
+    <string name="stab_note">Reduces shaking when the phone supports it. If not supported, DashLoop records normally.</string>
+    <string name="tile_label">DashLoop</string>
+    <string name="tile_recording">Recording</string>
+    <string name="tile_idle">Tap to start</string>
+    <string name="widget_desc">Start or stop DashLoop recording</string>
+    <string name="widget_idle">Tap to start</string>
+    <string name="widget_recording">Recording · tap to stop</string>
 </resources>
