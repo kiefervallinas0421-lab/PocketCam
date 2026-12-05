@@ -209,7 +209,7 @@ class RecordingService : LifecycleService() {
                 val provider = future.get()
                 cameraProvider = provider
 
-                val wantDual = Prefs.dualCam(this) && DualCam.isSupported(this)
+                val wantDual = false // front + back recording removed (not supported on this phone)
                 var quality = when (Prefs.quality(this)) {
                     "lowest" -> Quality.LOWEST
                     "sd" -> Quality.SD

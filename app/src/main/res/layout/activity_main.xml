@@ -462,19 +462,6 @@
                         android:textSize="13sp"
                         android:textStyle="bold" />
 
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/swDual"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="@string/dual_title" />
-
-                    <TextView
-                        android:id="@+id/tvDualNote"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/swStamp"

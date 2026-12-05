@@ -229,22 +229,12 @@ class MainActivity : AppCompatActivity() {
         }
         b.cbLandscape.setOnCheckedChangeListener { _, checked -> Prefs.setLandscape(this, checked) }
 
-        val dualSupported = DualCam.isSupported(this)
-        if (dualSupported) {
-            b.swDual.isChecked = Prefs.dualCam(this)
-            b.tvDualNote.setText(R.string.dual_note)
-        } else {
-            b.swDual.isChecked = false
-            b.swDual.isEnabled = false
-            b.tvDualNote.setText(R.string.dual_unsupported)
-        }
         b.swStamp.isChecked = Prefs.timestamp(this)
         b.swStamp.setOnCheckedChangeListener { _, checked -> Prefs.setTimestamp(this, checked) }
         b.swStab.isChecked = Prefs.stabilize(this)
         b.swStab.setOnCheckedChangeListener { _, checked -> Prefs.setStabilize(this, checked) }
         b.swGps.isChecked = Prefs.gps(this)
         b.swGps.setOnCheckedChangeListener { _, checked -> Prefs.setGps(this, checked) }
-        b.swDual.setOnCheckedChangeListener { _, checked -> Prefs.setDualCam(this, checked) }
 
         b.settingsHeader.setOnClickListener {
             val show = b.settingsBody.visibility != View.VISIBLE
