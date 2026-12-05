@@ -1,5 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand">#D32F2F</color>
-    <color name="ic_launcher_background">#D32F2F</color>
+    <color name="ic_launcher_background">#3B5BDB</color>
+
+    <color name="md_primary">#3B5BDB</color>
+    <color name="md_on_primary">#FFFFFF</color>
+    <color name="md_primary_container">#DCE4FF</color>
+    <color name="md_on_primary_container">#0B1F66</color>
+    <color name="md_background">#F5F6FB</color>
+    <color name="md_surface">#FFFFFF</color>
+    <color name="md_surface_variant">#ECEEF6</color>
+    <color name="md_on_surface">#1B1C20</color>
+    <color name="md_on_surface_variant">#5A5D6A</color>
+    <color name="md_outline">#C3C6D4</color>
+
+    <color name="status_idle_bg">#E3E9FF</color>
+    <color name="status_rec_bg">#FFE2DE</color>
+    <color name="rec_red">#D93025</color>
 </resources>

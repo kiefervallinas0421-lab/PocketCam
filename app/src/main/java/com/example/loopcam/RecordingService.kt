@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
+import android.util.Range
 import android.view.Surface
 import androidx.camera.core.CameraSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -125,19 +126,29 @@ class RecordingService : LifecycleService() {
         future.addListener({
             try {
                 val provider = future.get()
+                val quality = when (Prefs.quality(this)) {
+                    "lowest" -> Quality.LOWEST
+                    "sd" -> Quality.SD
+                    "fhd" -> Quality.FHD
+                    "uhd" -> Quality.UHD
+                    else -> Quality.HD
+                }
+                val selector = if (quality == Quality.LOWEST) {
+                    QualitySelector.from(Quality.LOWEST)
+                } else {
+                    QualitySelector.from(quality, FallbackStrategy.lowerQualityOrHigherThan(quality))
+                }
+                val bitrate = (Prefs.bitrateMbps(this) * 1_000_000f).toInt()
                 val recorder = Recorder.Builder()
-                    .setQualitySelector(
-                        QualitySelector.fromOrderedList(
-                            listOf(Quality.HD, Quality.SD),
-                            FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)
-                        )
-                    )
-                    .setTargetVideoEncodingBitRate(3_000_000)
+                    .setQualitySelector(selector)
+                    .setTargetVideoEncodingBitRate(bitrate)
                     .build()
                 val rotation =
                     if (Prefs.landscape(this)) Surface.ROTATION_90 else Surface.ROTATION_0
+                val fps = Prefs.fps(this)
                 val vc = VideoCapture.Builder(recorder)
                     .setTargetRotation(rotation)
+                    .setTargetFrameRate(Range(fps, fps))
                     .build()
                 provider.unbindAll()
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, vc)

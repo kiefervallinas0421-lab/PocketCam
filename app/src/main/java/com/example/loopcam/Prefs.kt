@@ -17,4 +17,18 @@ object Prefs {
 
     fun landscape(ctx: Context): Boolean = sp(ctx).getBoolean("landscape", true)
     fun setLandscape(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("landscape", v).apply()
+
+    /** One of: lowest, sd, hd, fhd, uhd */
+    fun quality(ctx: Context): String = sp(ctx).getString("quality", "hd") ?: "hd"
+    fun setQuality(ctx: Context, v: String) = sp(ctx).edit().putString("quality", v).apply()
+
+    fun fps(ctx: Context): Int = sp(ctx).getInt("fps", 30)
+    fun setFps(ctx: Context, v: Int) = sp(ctx).edit().putInt("fps", v).apply()
+
+    fun bitrateMbps(ctx: Context): Float = sp(ctx).getFloat("bitrate_mbps", 3f)
+    fun setBitrateMbps(ctx: Context, v: Float) = sp(ctx).edit().putFloat("bitrate_mbps", v).apply()
+
+    /** One of: auto, light, dark */
+    fun theme(ctx: Context): String = sp(ctx).getString("theme", "auto") ?: "auto"
+    fun setTheme(ctx: Context, v: String) = sp(ctx).edit().putString("theme", v).apply()
 }
