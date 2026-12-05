@@ -66,6 +66,9 @@ class MainActivity : AppCompatActivity() {
                 if (Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.POST_NOTIFICATIONS)) {
                     toast(R.string.notif_denied)
                 }
+                if (Prefs.gps(this) && !has(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                    toast(R.string.gps_denied)
+                }
                 launchService()
             } else {
                 toast(R.string.perm_needed)
@@ -239,6 +242,8 @@ class MainActivity : AppCompatActivity() {
         b.swStamp.setOnCheckedChangeListener { _, checked -> Prefs.setTimestamp(this, checked) }
         b.swStab.isChecked = Prefs.stabilize(this)
         b.swStab.setOnCheckedChangeListener { _, checked -> Prefs.setStabilize(this, checked) }
+        b.swGps.isChecked = Prefs.gps(this)
+        b.swGps.setOnCheckedChangeListener { _, checked -> Prefs.setGps(this, checked) }
         b.swDual.setOnCheckedChangeListener { _, checked -> Prefs.setDualCam(this, checked) }
 
         b.settingsHeader.setOnClickListener {
@@ -304,6 +309,7 @@ class MainActivity : AppCompatActivity() {
             add(Manifest.permission.CAMERA)
             add(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+            if (Prefs.gps(this@MainActivity)) add(Manifest.permission.ACCESS_FINE_LOCATION)
         }
         val missing = needed.filter { !has(it) }
         if (missing.isEmpty()) launchService() else permLauncher.launch(missing.toTypedArray())

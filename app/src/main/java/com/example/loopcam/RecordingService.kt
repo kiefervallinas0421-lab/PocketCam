@@ -10,7 +10,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -26,6 +31,7 @@ import android.view.Surface
 import android.widget.Toast
 import androidx.camera.core.CameraEffect
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CompositionSettings
 import androidx.camera.core.ConcurrentCamera
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.effects.OverlayEffect
@@ -79,6 +85,26 @@ class RecordingService : LifecycleService() {
     private var failures = 0
 
     @Volatile private var sensorRotation = 0
+    @Volatile private var lastLoc: Location? = null
+    @Volatile private var lastLocAt = 0L
+    private var locationManager: LocationManager? = null
+    private val locListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            lastLoc = location
+            lastLocAt = SystemClock.elapsedRealtime()
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {
+        }
+
+        override fun onProviderEnabled(provider: String) {
+        }
+
+        override fun onProviderDisabled(provider: String) {
+        }
+    }
+    private var gpsOn = false
     private var overlay: OverlayEffect? = null
     private var overlayThread: HandlerThread? = null
 
@@ -130,12 +156,14 @@ class RecordingService : LifecycleService() {
     }
 
     private fun beginRecordingSession() {
+        gpsOn = Prefs.gps(this) && ContextCompat.checkSelfPermission(
+            this, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
         try {
-            ServiceCompat.startForeground(
-                this, NOTIF_ID, buildNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            )
+            var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            if (gpsOn) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            ServiceCompat.startForeground(this, NOTIF_ID, buildNotification(), types)
         } catch (e: Exception) {
             Log.e(TAG, "Cannot start foreground", e)
             stopSelf()
@@ -151,7 +179,23 @@ class RecordingService : LifecycleService() {
             setReferenceCounted(false)
             acquire()
         }
+        if (gpsOn) startLocation()
         bindCameraAndRecord()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startLocation() {
+        try {
+            val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            locationManager = lm
+            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                lm.requestLocationUpdates(
+                    LocationManager.GPS_PROVIDER, 1000L, 0f, locListener, Looper.getMainLooper()
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Location failed", e)
+        }
     }
 
     private fun qualitySelector(q: Quality): QualitySelector =
@@ -206,28 +250,46 @@ class RecordingService : LifecycleService() {
 
                 provider.unbindAll()
                 var dualOk = false
+                val overlayWanted = Prefs.timestamp(this) || gpsOn
                 if (wantDual && Build.VERSION.SDK_INT >= 30) {
                     try {
-                        val bc = newBack()
-                        val fc = newFront()
-                        provider.bindToLifecycle(
-                            listOf(
-                                ConcurrentCamera.SingleCameraConfig(
-                                    CameraSelector.DEFAULT_BACK_CAMERA,
-                                    UseCaseGroup.Builder().addUseCase(bc).build(), this
-                                ),
-                                ConcurrentCamera.SingleCameraConfig(
-                                    CameraSelector.DEFAULT_FRONT_CAMERA,
-                                    UseCaseGroup.Builder().addUseCase(fc).build(), this
-                                )
-                            )
+                        // One VideoCapture shared by both cameras: CameraX composes the
+                        // front camera as a small picture in the corner of ONE video file.
+                        val bc = newBack(false)
+                        val group = UseCaseGroup.Builder().addUseCase(bc)
+                        if (overlayWanted) group.addEffect(createStampEffect())
+                        val ug = group.build()
+                        val primary = ConcurrentCamera.SingleCameraConfig(
+                            CameraSelector.DEFAULT_BACK_CAMERA, ug,
+                            CompositionSettings.Builder()
+                                .setAlpha(1.0f)
+                                .setOffset(0.0f, 0.0f)
+                                .setScale(1.0f, 1.0f)
+                                .build(),
+                            this
                         )
+                        val secondary = ConcurrentCamera.SingleCameraConfig(
+                            CameraSelector.DEFAULT_FRONT_CAMERA, ug,
+                            CompositionSettings.Builder()
+                                .setAlpha(1.0f)
+                                .setOffset(0.65f, 0.65f)
+                                .setScale(0.3f, 0.3f)
+                                .build(),
+                            this
+                        )
+                        val cc = provider.bindToLifecycle(listOf(primary, secondary))
+                        sensorRotation = try {
+                            cc.cameras.first().cameraInfo.getSensorRotationDegrees(rotation)
+                        } catch (e: Exception) {
+                            0
+                        }
                         backCapture = bc
-                        frontCapture = fc
+                        frontCapture = null
                         dualOk = true
                     } catch (e: Exception) {
                         Log.w(TAG, "Dual camera failed, using back camera only", e)
                         provider.unbindAll()
+                        closeOverlay()
                         Toast.makeText(this, R.string.dual_failed, Toast.LENGTH_LONG).show()
                     }
                 }
@@ -235,8 +297,8 @@ class RecordingService : LifecycleService() {
                     // Try stabilization + timestamp first, then fall back step by step
                     // so recording always starts even if the phone can't do these.
                     val attempts = listOf(
-                        Pair(Prefs.stabilize(this), Prefs.timestamp(this)),
-                        Pair(false, Prefs.timestamp(this)),
+                        Pair(Prefs.stabilize(this), overlayWanted),
+                        Pair(false, overlayWanted),
                         Pair(false, false)
                     ).distinct()
                     var bound = false
@@ -281,6 +343,14 @@ class RecordingService : LifecycleService() {
         overlay = null
     }
 
+    private fun gpsText(): String {
+        val loc = lastLoc
+        val fresh = loc != null && SystemClock.elapsedRealtime() - lastLocAt < 5000
+        if (loc == null || !fresh) return "GPS: searching..."
+        val kmh = if (loc.hasSpeed()) (loc.speed * 3.6f).toInt() else 0
+        return String.format(Locale.US, "%d km/h  %.5f, %.5f", kmh, loc.latitude, loc.longitude)
+    }
+
     /** Draws the current date and time into the video (bottom-left), upright. */
     private fun createStampEffect(): OverlayEffect {
         val thread = overlayThread ?: HandlerThread("stamp").also {
@@ -317,7 +387,14 @@ class RecordingService : LifecycleService() {
             canvas.save()
             canvas.concat(m)
             paint.textSize = (uh / 24f).coerceAtLeast(14f)
-            canvas.drawText(fmt.format(Date()), uw * 0.02f, uh - uh * 0.035f, paint)
+            val lines = ArrayList<String>()
+            if (Prefs.timestamp(this@RecordingService)) lines.add(fmt.format(Date()))
+            if (gpsOn) lines.add(gpsText())
+            var y = uh - uh * 0.035f
+            for (i in lines.indices.reversed()) {
+                canvas.drawText(lines[i], uw * 0.02f, y, paint)
+                y -= paint.textSize * 1.25f
+            }
             canvas.restore()
             true
         }
@@ -475,6 +552,10 @@ class RecordingService : LifecycleService() {
         handler.removeCallbacksAndMessages(null)
         stopRecordings()
         segment = null
+        try {
+            locationManager?.removeUpdates(locListener)
+        } catch (_: Exception) {
+        }
         cameraProvider?.unbindAll()
         closeOverlay()
         overlayThread?.quitSafely()

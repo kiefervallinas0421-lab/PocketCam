@@ -59,6 +59,9 @@ object Prefs {
     fun timestamp(ctx: Context): Boolean = sp(ctx).getBoolean("timestamp", true)
     fun setTimestamp(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("timestamp", v).apply()
 
+    fun gps(ctx: Context): Boolean = sp(ctx).getBoolean("gps", true)
+    fun setGps(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("gps", v).apply()
+
     fun stabilize(ctx: Context): Boolean = sp(ctx).getBoolean("stabilize", true)
     fun setStabilize(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("stabilize", v).apply()
 

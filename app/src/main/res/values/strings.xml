@@ -92,8 +92,8 @@
         <item>GB</item>
     </string-array>
 
-    <string name="dual_title">Also record front camera</string>
-    <string name="dual_note">Records the front camera as a small picture-in-picture next to the main video (no audio, 720p max). It is saved as a second file and shown in the corner when you play the clip.</string>
+    <string name="dual_title">Also record front camera (small picture in the corner)</string>
+    <string name="dual_note">The front camera is recorded as a small picture in the top-right corner of the same video, so each clip is one file (720p max).</string>
     <string name="dual_unsupported">This phone can\'t use the front and back cameras at the same time.</string>
     <string name="dual_failed">Front + back recording isn\'t available right now. Recording with the back camera only.</string>
 
@@ -116,6 +116,9 @@
     <string name="stamp_note">Burns the date and time into the recording (back camera only; not used in front + back mode).</string>
     <string name="stab_title">Video stabilization</string>
     <string name="stab_note">Reduces shaking when the phone supports it. If not supported, DashLoop records normally.</string>
+    <string name="gps_title">Show speed and location on video</string>
+    <string name="gps_note">Adds speed (km/h) and GPS coordinates under the date and time. Needs location permission and a clear view of the sky.</string>
+    <string name="gps_denied">Location permission denied. Recording without speed and location.</string>
     <string name="tile_label">DashLoop</string>
     <string name="tile_recording">Recording</string>
     <string name="tile_idle">Tap to start</string>
